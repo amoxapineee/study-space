@@ -1,13 +1,25 @@
-import { Typography } from '@mui/material';
-import { Routes, Route } from 'react-router-dom';
-import { SubjectsListPage } from './pages/SubjectsListPage';
-import { SubjectPage } from './pages/SubjectPage';
+import { ThemeProvider, CssBaseline, createTheme } from '@mui/material';
+import { ThreePanelLayout } from './ThreePanelLayout';
+import { SubjectsPanel } from './panels/SubjectsPanel';
+import { WorksPanel } from './panels/WorksPanel';
+import { ContentPanel } from './panels/ContentPanel';
 
-export const App = () => {
+const theme = createTheme({
+  colorSchemes: {
+    light: true,
+    dark: true,
+  },
+});
+
+export function App() {
   return (
-    <Routes>
-      <Route path="/" element={<SubjectsListPage />} />
-      <Route path="/subject/:id" element={<SubjectPage />} />
-    </Routes>
-  )
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      <ThreePanelLayout
+        left={<SubjectsPanel />}
+        center={<WorksPanel />}
+        right={<ContentPanel />}
+      />
+    </ThemeProvider>
+  );
 }

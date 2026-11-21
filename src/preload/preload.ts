@@ -5,9 +5,63 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld('api', {
-  scanFolder: (path: string) => ipcRenderer.invoke('files:scan', path),
+  // subjects
   getSubjects: () => ipcRenderer.invoke('subjects:getAll'),
-  getSubjectByID: (id: number) => ipcRenderer.invoke('subjects:getById', id),
-  createSubject: (data: any) => ipcRenderer.invoke('subjects:create', data),
+  getSubjectById: (id: number) => ipcRenderer.invoke('subjects:getById', id),
+  createSubject: (data: {
+    title: string;
+    teacher?: string;
+    semester?: string;
+    color?: string;
+  }) => ipcRenderer.invoke('subjects:create', data),
   deleteSubject: (id: number) => ipcRenderer.invoke('subjects:delete', id),
+
+  // works
+  getWorksBySubject: (subjectId: number) =>
+    ipcRenderer.invoke('works:getBySubject', subjectId),
+  getNotesBySubject: (subjectId: number) =>
+    ipcRenderer.invoke('works:getNotesBySubject', subjectId),
+  getDummyWork: (subjectId: number) =>
+    ipcRenderer.invoke('works:getDummy', subjectId),
+  getWorkById: (id: number) => ipcRenderer.invoke('works:getById', id),
+  createWork: (data: {
+    subjectId: number;
+    title: string;
+    type: 'work' | 'note';
+    deadline?: number;
+    localPath?: string;
+  }) => ipcRenderer.invoke('works:create', data),
+  deleteWork: (id: number) => ipcRenderer.invoke('works:delete', id),
+
+  // files
+  getFilesByWork: (workId: number) =>
+    ipcRenderer.invoke('files:getByWork', workId),
+  getFileById: (id: number) => ipcRenderer.invoke('files:getById', id),
+  attachFiles: (workId: number) =>
+    ipcRenderer.invoke('files:attach', workId),
+  deleteFile: (id: number) => ipcRenderer.invoke('files:delete', id),
+
+  // links
+  getLinksByWork: (workId: number) =>
+    ipcRenderer.invoke('links:getByWork', workId),
+  getLinkById: (id: number) => ipcRenderer.invoke('links:getById', id),
+  createLink: (data: {
+    workId: number;
+    title: string;
+    url: string;
+    description?: string;
+  }) => ipcRenderer.invoke('links:create', data),
+  deleteLink: (id: number) => ipcRenderer.invoke('links:delete', id),
+  openLink: (url: string) => ipcRenderer.invoke('links:open', url),
+
+  // filesystem
+  selectFolder: () => ipcRenderer.invoke('fs:selectFolder'),
+  scanFolder: (folderPath: string) =>
+    ipcRenderer.invoke('fs:scanFolder', folderPath),
+  readFirstLines: (filePath: string, lines?: number) =>
+    ipcRenderer.invoke('fs:readFirstLines', filePath, lines),
+  openPath: (targetPath: string) =>
+    ipcRenderer.invoke('fs:openPath', targetPath),
+  getFileStats: (filePath: string) =>
+    ipcRenderer.invoke('fs:getFileStats', filePath),
 });
