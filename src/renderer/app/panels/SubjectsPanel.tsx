@@ -1,107 +1,124 @@
 import { useEffect, useState } from 'react';
-import {
-  List, ListItemButton, ListItemIcon, ListItemText,
-  Box, Typography, Divider, IconButton, CircularProgress,
-  Dialog, DialogTitle, DialogContent, DialogActions, Button
-} from '@mui/material';
+import { Box, Typography, IconButton, CircularProgress } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
+import InboxIcon from '@mui/icons-material/Inbox';
 import { useSelection } from '../selection';
 import { Subject } from '../types/api';
 import { SubjectFormDialog } from '../components/SubjectFormDialog';
+import { PaneHeader } from '../components/PaneHeader';
+import { Row } from '../components/Row';
+import { errorMessage, useNotify } from '../notify';
 
+/** Колонка предметов: список, создание и постоянный пункт "Общие работы". */
 export function SubjectsPanel() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [deleteDialog, setDeleteDialog] = useState(false);
+  const notify = useNotify((state) => state.notify);
 
-  const { selectedSubjectId, selectSubject } = useSelection();
+  const { selectedSubjectId, selectSubject, revision } = useSelection();
+  const realSubjects = subjects.filter((subject) => !subject.isDummy);
+  const dummySubject = subjects.find((subject) => subject.isDummy);
 
-  // Находим текущий предмет, чтобы проверить isDummy
-  const selectedSubject = subjects.find(s => s.id === selectedSubjectId);
-
-  const loadSubjects = () => {
-    window.api.getSubjects()
-      .then(data => { setSubjects(data); setLoading(false); })
-      .catch(err => { console.error(err); setLoading(false); });
+  const loadSubjects = async () => {
+    try {
+      const data = await window.api.getSubjects();
+      setSubjects(Array.isArray(data) ? data : []);
+    } catch (err) {
+      notify(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
   };
 
+  // revision меняется после редактирования/удаления из других панелей.
   useEffect(() => {
-    loadSubjects();
-  }, []);
+    void loadSubjects();
+  }, [revision]);
 
-  const handleCreate = (data: any) => {
-    window.api.createSubject(data).then(() => loadSubjects());
+  const handleCreate = async (data: {
+    title: string;
+    teacher?: string | null;
+    semester?: string | null;
+  }) => {
+    // Сначала ждём сохранение, затем перечитываем список; ошибка уйдёт в диалог.
+    await window.api.createSubject({
+      title: data.title,
+      teacher: data.teacher ?? undefined,
+      semester: data.semester ?? undefined,
+    });
+    await loadSubjects();
   };
-
-  const handleDelete = async () => {
-    if (!selectedSubjectId) return;
-    await window.api.deleteSubject(selectedSubjectId);
-    setDeleteDialog(false);
-    selectSubject(null);
-    loadSubjects();
-  };
-
-  if (loading) {
-    return (
-      <Box sx={{ p: 2, display: 'flex', justifyContent: 'center' }}>
-        <CircularProgress size={24} />
-      </Box>
-    );
-  }
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <Box sx={{ p: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Typography variant="h6">Предметы</Typography>
-        <Box>
-          {/* Показываем удаление только для обычных предметов */}
-          {selectedSubject && !selectedSubject.isDummy && (
-            <IconButton size="small" color="error" onClick={() => setDeleteDialog(true)}>
-              <DeleteIcon />
-            </IconButton>
-          )}
-          <IconButton size="small" onClick={() => setDialogOpen(true)}>
-            <AddIcon />
+      <PaneHeader
+        title="Предметы"
+        count={realSubjects.length}
+        actions={
+          <IconButton
+            size="small"
+            title="Новый предмет"
+            onClick={() => setDialogOpen(true)}
+          >
+            <AddIcon sx={{ fontSize: 18 }} />
           </IconButton>
-        </Box>
-      </Box>
-      <Divider />
+        }
+      />
 
-      <Box sx={{ flex: 1, overflowY: 'auto' }}>
-        <List dense>
-          {subjects.map(subject => (
-            <ListItemButton
+      <Box sx={{ flex: 1, overflowY: 'auto', pt: 0.5, pb: 0.5 }}>
+        {loading ? (
+          <Box sx={{ p: 2, display: 'flex', justifyContent: 'center' }}>
+            <CircularProgress size={20} />
+          </Box>
+        ) : realSubjects.length === 0 ? (
+          <Typography sx={{ p: 1.5, fontSize: 12 }} color="text.secondary">
+            Нет предметов
+          </Typography>
+        ) : (
+          realSubjects.map((subject) => (
+            <Row
               key={subject.id}
               selected={subject.id === selectedSubjectId}
-              onClick={() => selectSubject(subject.id)}
-            >
-              <ListItemIcon sx={{ minWidth: 32 }}>
-                <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: subject.color ?? '#3b82f6' }} />
-              </ListItemIcon>
-              <ListItemText
-                primary={subject.title}
-                secondary={subject.teacher}
-                slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
-              />
-            </ListItemButton>
-          ))}
-        </List>
+              primary={subject.title}
+              secondary={
+                [subject.teacher, subject.semester]
+                  .filter(Boolean)
+                  .join(' · ') || undefined
+              }
+              title={subject.title}
+              onClick={() => selectSubject(subject)}
+            />
+          ))
+        )}
       </Box>
 
-      <SubjectFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} onCreate={handleCreate} />
+      {/* Постоянный вход в материалы без предмета. */}
+      {dummySubject && (
+        <Box
+          sx={{
+            flexShrink: 0,
+            borderTop: 1,
+            borderColor: 'divider',
+            pt: 0.5,
+            pb: 0.5,
+          }}
+        >
+          <Row
+            selected={dummySubject.id === selectedSubjectId}
+            primary="Общие работы"
+            title="Работы и материалы без предмета"
+            start={<InboxIcon sx={{ fontSize: 16 }} />}
+            onClick={() => selectSubject(dummySubject)}
+          />
+        </Box>
+      )}
 
-      <Dialog open={deleteDialog} onClose={() => setDeleteDialog(false)}>
-        <DialogTitle>Удалить предмет?</DialogTitle>
-        <DialogContent>
-          <Typography>Предмет и все его работы, файлы и ссылки будут удалены.</Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeleteDialog(false)}>Отмена</Button>
-          <Button onClick={handleDelete} color="error" variant="contained">Удалить</Button>
-        </DialogActions>
-      </Dialog>
+      <SubjectFormDialog
+        open={dialogOpen}
+        onClose={() => setDialogOpen(false)}
+        onSubmit={handleCreate}
+      />
     </Box>
   );
 }

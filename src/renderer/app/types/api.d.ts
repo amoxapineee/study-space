@@ -1,25 +1,22 @@
-// entities
+// Типы строк, которые main возвращает через IPC.
 export interface Subject {
   id: number;
   title: string;
   teacher: string | null;
   semester: string | null;
-  color: string | null;
   isDummy: boolean;
-  createdAt: Date;
 }
 
+/** Работа может быть без статуса, пока её не отредактировали. */
 export interface Work {
   id: number;
   subjectId: number;
   title: string;
-  type: 'work' | 'note';
-  status: 'in_progress' | 'done';
+  status: 'in_progress' | 'done' | null;
   deadline: Date | null;
   grade: number | null;
   localPath: string | null;
   isDummy: boolean;
-  createdAt: Date;
 }
 
 export interface FileItem {
@@ -27,7 +24,6 @@ export interface FileItem {
   workId: number;
   filename: string;
   filePath: string;
-  createdAt: Date;
 }
 
 export interface LinkItem {
@@ -36,7 +32,6 @@ export interface LinkItem {
   title: string;
   url: string;
   description: string | null;
-  createdAt: Date;
 }
 
 export interface ScannedItem {
@@ -45,16 +40,10 @@ export interface ScannedItem {
   path: string;
 }
 
-export interface FileStats {
-  success: boolean;
-  size?: number;
-  mtime?: number;
-  error?: string;
-}
-
 export interface ReadResult {
   success: boolean;
   content?: string;
+  binary?: boolean;
   error?: string;
 }
 
@@ -63,60 +52,112 @@ export interface OperationResult {
   error?: string;
 }
 
-// window.api
+export interface AnalyticsSubject {
+  id: number;
+  title: string;
+  works: number;
+  done: number;
+  remaining: number;
+  overdue: number;
+  totalGrade: number;
+}
 
+export interface AnalyticsDeadline {
+  id: number;
+  title: string;
+  subjectId: number;
+  subjectTitle: string;
+  deadline: Date;
+}
+
+export interface AnalyticsWork {
+  id: number;
+  subjectId: number;
+  title: string;
+  status: 'in_progress' | 'done' | null;
+  deadline: Date | null;
+  grade: number | null;
+}
+
+export interface AnalyticsData {
+  totals: {
+    subjects: number;
+    works: number;
+    done: number;
+    remaining: number;
+    overdue: number;
+  };
+  subjects: AnalyticsSubject[];
+  deadlines: AnalyticsDeadline[];
+  works: AnalyticsWork[];
+}
+
+// Типизированный мост, опубликованный preload-скриптом.
 declare global {
   interface Window {
     api: {
-      // subjects
       getSubjects: () => Promise<Subject[]>;
-      getSubjectById: (id: number) => Promise<Subject | undefined>;
       createSubject: (data: {
         title: string;
         teacher?: string;
         semester?: string;
-        color?: string;
       }) => Promise<Subject>;
+      updateSubject: (
+        id: number,
+        data: {
+          title: string;
+          teacher?: string | null;
+          semester?: string | null;
+        },
+      ) => Promise<Subject>;
       deleteSubject: (id: number) => Promise<void>;
 
-      // works
       getWorksBySubject: (subjectId: number) => Promise<Work[]>;
-      getNotesBySubject: (subjectId: number) => Promise<Work[]>;
       getDummyWork: (subjectId: number) => Promise<Work | undefined>;
       getWorkById: (id: number) => Promise<Work | undefined>;
       createWork: (data: {
         subjectId: number;
         title: string;
-        type: 'work' | 'note';
         deadline?: number;
         localPath?: string;
       }) => Promise<Work>;
+      updateWork: (
+        id: number,
+        data: {
+          title: string;
+          status?: 'in_progress' | 'done' | null;
+          grade?: number | null;
+          deadline?: number | null;
+          localPath?: string | null;
+        },
+      ) => Promise<Work>;
       deleteWork: (id: number) => Promise<void>;
 
-      // files
       getFilesByWork: (workId: number) => Promise<FileItem[]>;
-      getFileById: (id: number) => Promise<FileItem | undefined>;
       attachFiles: (workId: number) => Promise<FileItem[]>;
       deleteFile: (id: number) => Promise<void>;
 
-      // links
       getLinksByWork: (workId: number) => Promise<LinkItem[]>;
-      getLinkById: (id: number) => Promise<LinkItem | undefined>;
       createLink: (data: {
         workId: number;
         title: string;
         url: string;
         description?: string;
       }) => Promise<LinkItem>;
+      updateLink: (
+        id: number,
+        data: { title: string; url: string; description?: string | null },
+      ) => Promise<LinkItem>;
       deleteLink: (id: number) => Promise<void>;
       openLink: (url: string) => Promise<OperationResult>;
 
-      // filesystem
+      getAnalytics: () => Promise<AnalyticsData>;
+
       selectFolder: () => Promise<string | null>;
       scanFolder: (folderPath: string) => Promise<ScannedItem[]>;
       readFirstLines: (filePath: string, lines?: number) => Promise<ReadResult>;
       openPath: (targetPath: string) => Promise<OperationResult>;
-      getFileStats: (filePath: string) => Promise<FileStats>;
+      showItemInFolder: (targetPath: string) => Promise<void>;
     };
   }
 }

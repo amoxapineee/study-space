@@ -1,52 +1,98 @@
-import { ipcMain, shell } from "electron";
-import { db } from "../../db";
-import { links } from "../../db/schema/links";
-import { eq } from "drizzle-orm";
+import { ipcMain, shell } from 'electron';
+import { db } from '../../db';
+import { links } from '../../db/schema/links';
+import { eq } from 'drizzle-orm';
+import { requireText } from '../../validation';
 
+/** IPC для ссылок: CRUD и открытие URL во внешнем браузере. */
 export const registerLinksIpc = () => {
   ipcMain.handle('links:getByWork', (_, workId: number) => {
     return db.select().from(links).where(eq(links.workId, workId)).all();
   });
 
-  ipcMain.handle('links:getById', (_, id: number) => {
-    return db.select().from(links).where(eq(links.id, id)).all();
-  });
+  ipcMain.handle(
+    'links:create',
+    (
+      _,
+      data: {
+        workId: number;
+        title: string;
+        url: string;
+        description?: string;
+      },
+    ) => {
+      assertHttpUrl(data.url);
 
-  ipcMain.handle('links:create', (_, data: {
-    workId: number;
-    title: string;
-    url: string;
-    description?: string;
-  }) => {
-    // валидация url
-    try {
-      const parsedUrl = new URL(data.url);
-      if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
-        throw new Error('Only http/https allowed');
-      }
-    } catch {
-      throw new Error('Invalid URL');
-    }
+      return db
+        .insert(links)
+        .values({
+          workId: data.workId,
+          title: requireText(data.title, 'Название ссылки'),
+          url: data.url,
+          description: data.description,
+        })
+        .returning()
+        .get();
+    },
+  );
 
-    return db.insert(links).values(data).returning().get();
-  });
+  ipcMain.handle(
+    'links:update',
+    (
+      _,
+      id: number,
+      data: {
+        title: string;
+        url: string;
+        description?: string | null;
+      },
+    ) => {
+      assertHttpUrl(data.url);
+
+      const updated = db
+        .update(links)
+        .set({
+          title: requireText(data.title, 'Название ссылки'),
+          url: data.url,
+          description: data.description ?? null,
+        })
+        .where(eq(links.id, id))
+        .returning()
+        .get();
+
+      if (!updated) throw new Error('Link not found');
+      return updated;
+    },
+  );
 
   ipcMain.handle('links:delete', (_, id: number) => {
     db.delete(links).where(eq(links.id, id)).run();
   });
 
-  // открыть ссылку в браузере
   ipcMain.handle('links:open', async (_, url: string) => {
     try {
-      const parsedUrl = new URL(url);
-      if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
-        return { success: false, error: 'Only http/https allowed' };
-      }
-
+      assertHttpUrl(url);
       await shell.openExternal(url);
       return { success: true };
     } catch (err) {
-      return { success: false, error: String(err) };
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
     }
-  })
+  });
 };
+
+/** Разрешает только URL с протоколом http или https. */
+function assertHttpUrl(raw: string) {
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(raw);
+  } catch {
+    throw new Error('Некорректный URL');
+  }
+
+  if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+    throw new Error('Разрешены только http/https');
+  }
+}

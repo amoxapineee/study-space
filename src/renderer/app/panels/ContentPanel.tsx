@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import {
-  Box, Typography, Divider, Button, List, ListItem, ListItemText,
-  ListItemButton, CircularProgress, Chip, IconButton,
-  Dialog, DialogTitle, DialogContent, DialogActions, Collapse,
+  Box,
+  Typography,
+  Button,
+  IconButton,
+  CircularProgress,
+  Collapse,
 } from '@mui/material';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
-import FolderIcon from '@mui/icons-material/Folder';
 import InsertDriveFileIcon from '@mui/icons-material/InsertDriveFile';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
@@ -16,280 +18,541 @@ import ExpandMore from '@mui/icons-material/ExpandMore';
 import { useSelection } from '../selection';
 import { Work, FileItem, LinkItem, ScannedItem } from '../types/api';
 import { LinkFormDialog } from '../components/LinkFormDialog';
-import { FilePreview } from '../components/FilePreview';
+import { Row } from '../components/Row';
+import { errorMessage, useNotify } from '../notify';
+import { openLink, openPath } from '../openExternal';
 
-// Компонент для рекурсивного отображения дерева папок
+/** Заголовок секции внутри содержимого работы. */
+function SectionHeader({
+  title,
+  action,
+}: {
+  title: string;
+  action?: ReactNode;
+}) {
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 0.5,
+        minHeight: 30,
+        px: 1.5,
+      }}
+    >
+      <Typography
+        sx={{
+          fontSize: 11,
+          fontWeight: 600,
+          letterSpacing: '0.04em',
+          textTransform: 'uppercase',
+          color: 'text.secondary',
+        }}
+      >
+        {title}
+      </Typography>
+      <Box sx={{ flex: 1 }} />
+      {action}
+    </Box>
+  );
+}
+
+/** Короткая подпись для пустой секции. */
+function EmptyNote({ text }: { text: string }) {
+  return (
+    <Typography sx={{ px: 1.5, py: 1, fontSize: 11.5 }} color="text.secondary">
+      {text}
+    </Typography>
+  );
+}
+
+/**
+ * Рекурсивное дерево папки работы.
+ * Содержимое вложенной папки читается только при первом раскрытии.
+ */
 function FolderTree({
   items,
+  selectedPath,
   onFileClick,
-  onOpenExternal,
-  level = 0
+  level = 0,
 }: {
   items: ScannedItem[];
+  selectedPath?: string;
   onFileClick: (item: ScannedItem) => void;
-  onOpenExternal: (path: string) => void;
   level?: number;
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [children, setChildren] = useState<Record<string, ScannedItem[]>>({});
 
-  const handleToggle = async (e: React.MouseEvent, item: ScannedItem) => {
-    e.stopPropagation();
+  const handleToggle = async (item: ScannedItem) => {
     const isExpanded = !!expanded[item.path];
 
-    // Если раскрываем и еще не загружали — загружаем
     if (!isExpanded && !children[item.path]) {
+      // Кешируем детей папки, чтобы не запрашивать их при каждом сворачивании.
       const result = await window.api.scanFolder(item.path);
-      setChildren(prev => ({ ...prev, [item.path]: Array.isArray(result) ? result : [] }));
+      setChildren((prev) => ({
+        ...prev,
+        [item.path]: Array.isArray(result) ? result : [],
+      }));
     }
 
-    setExpanded(prev => ({ ...prev, [item.path]: !isExpanded }));
+    setExpanded((prev) => ({ ...prev, [item.path]: !isExpanded }));
   };
 
   return (
-    <List dense disablePadding>
-      {items.map(item => (
+    <Box>
+      {items.map((item) => (
         <Box key={item.path}>
-          <ListItemButton
-            onClick={(e) => item.isDirectory ? handleToggle(e, item) : onFileClick(item)}
-            sx={{ pl: level * 2 + 2 }}
-          >
-            {item.isDirectory && (
-              <IconButton size="small" onClick={(e) => handleToggle(e, item)} sx={{ mr: 0.5 }}>
-                {expanded[item.path] ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
-              </IconButton>
-            )}
-            {item.isDirectory ? (
-              <FolderIcon sx={{ mr: 1, color: 'text.secondary' }} fontSize="small" />
-            ) : (
-              <InsertDriveFileIcon sx={{ mr: 1, color: 'text.secondary' }} fontSize="small" />
-            )}
-            <ListItemText primary={item.name} />
-            <IconButton
-              size="small"
-              onClick={(e) => { e.stopPropagation(); onOpenExternal(item.path); }}
-              title="Открыть в системе"
-            >
-              <OpenInNewIcon fontSize="small" />
-            </IconButton>
-          </ListItemButton>
+          <Row
+            indent={level}
+            primary={item.name}
+            title={item.name}
+            selected={!item.isDirectory && item.path === selectedPath}
+            start={
+              item.isDirectory ? (
+                expanded[item.path] ? (
+                  <ExpandLess sx={{ fontSize: 16 }} />
+                ) : (
+                  <ExpandMore sx={{ fontSize: 16 }} />
+                )
+              ) : (
+                <InsertDriveFileIcon sx={{ fontSize: 15 }} />
+              )
+            }
+            end={
+              <>
+                <IconButton
+                  size="small"
+                  title="Открыть в системе"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openPath(item.path);
+                  }}
+                >
+                  <OpenInNewIcon sx={{ fontSize: 14 }} />
+                </IconButton>
+                <IconButton
+                  size="small"
+                  title="Показать в папке"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    window.api.showItemInFolder(item.path);
+                  }}
+                >
+                  <FolderOpenIcon sx={{ fontSize: 14 }} />
+                </IconButton>
+              </>
+            }
+            onClick={() =>
+              item.isDirectory ? handleToggle(item) : onFileClick(item)
+            }
+          />
 
           {item.isDirectory && (
-            <Collapse in={expanded[item.path]} timeout="auto" unmountOnExit>
+            <Collapse in={!!expanded[item.path]} timeout="auto" unmountOnExit>
               {children[item.path]?.length > 0 ? (
                 <FolderTree
                   items={children[item.path]}
+                  selectedPath={selectedPath}
                   onFileClick={onFileClick}
-                  onOpenExternal={onOpenExternal}
                   level={level + 1}
                 />
               ) : (
-                <Box sx={{ pl: level * 2 + 6, py: 1 }}>
-                  <Typography variant="caption" color="text.secondary">Пусто</Typography>
-                </Box>
+                <Typography
+                  sx={{ pl: 3 + level * 1.5, py: 0.75, fontSize: 11 }}
+                  color="text.secondary"
+                >
+                  Пусто
+                </Typography>
               )}
             </Collapse>
           )}
         </Box>
       ))}
-    </List>
+    </Box>
   );
 }
 
+/** Колонка содержимого выбранной работы: файлы, ссылки и папка. */
 export function ContentPanel() {
-  const { selectedWorkId, selectWork } = useSelection();
+  const { selectedWorkId, selectedItem, selectItem, clearItem, revision } =
+    useSelection();
+
   const [work, setWork] = useState<Work | null>(null);
   const [files, setFiles] = useState<FileItem[]>([]);
   const [links, setLinks] = useState<LinkItem[]>([]);
   const [folderItems, setFolderItems] = useState<ScannedItem[]>([]);
   const [loading, setLoading] = useState(false);
 
-  const [deleteDialog, setDeleteDialog] = useState(false);
+  const [folderOpen, setFolderOpen] = useState(false);
   const [linkDialog, setLinkDialog] = useState(false);
-  const [previewFile, setPreviewFile] = useState<FileItem | null>(null);
+  const notify = useNotify((state) => state.notify);
 
-  // Заглушка для превью файла из папки (он не в БД, поэтому создаем псевдо FileItem)
-  const handleFolderFileClick = (item: ScannedItem) => {
-    if (item.isDirectory) return;
-    setPreviewFile({
-      id: 0, // временный ID
-      workId: selectedWorkId || 0,
-      filename: item.name,
-      filePath: item.path,
-      createdAt: new Date(),
-    });
-  };
-
+  // При смене работы или после мутации перечитываем работу и все её материалы.
   useEffect(() => {
+    setFolderOpen(false);
+
     if (!selectedWorkId) {
-      setWork(null); setFiles([]); setLinks([]); setFolderItems([]); setPreviewFile(null);
+      setWork(null);
+      setFiles([]);
+      setLinks([]);
+      setFolderItems([]);
+      setLoading(false);
       return;
     }
 
+    let cancelled = false;
     setLoading(true);
-    setPreviewFile(null);
 
-    Promise.all([
-      window.api.getWorkById(selectedWorkId),
-      window.api.getFilesByWork(selectedWorkId),
-      window.api.getLinksByWork(selectedWorkId),
-    ]).then(([w, f, l]) => {
-      setWork(w ?? null);
-      setFiles(Array.isArray(f) ? f : []);
-      setLinks(Array.isArray(l) ? l : []);
+    const load = async () => {
+      try {
+        const [w, f, l] = await Promise.all([
+          window.api.getWorkById(selectedWorkId),
+          window.api.getFilesByWork(selectedWorkId),
+          window.api.getLinksByWork(selectedWorkId),
+        ]);
+        if (cancelled) return;
 
-      if (w?.localPath) {
-        window.api.scanFolder(w.localPath).then(items => {
-          setFolderItems(Array.isArray(items) ? items : []);
-        });
-      } else {
-        setFolderItems([]);
+        setWork(w ?? null);
+        setFiles(Array.isArray(f) ? f : []);
+        setLinks(Array.isArray(l) ? l : []);
+
+        if (w?.localPath) {
+          const items = await window.api.scanFolder(w.localPath);
+          if (!cancelled) {
+            setFolderItems(Array.isArray(items) ? items : []);
+          }
+        } else {
+          setFolderItems([]);
+        }
+      } catch (err) {
+        if (!cancelled) notify(errorMessage(err));
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-      setLoading(false);
-    }).catch(err => { console.error(err); setLoading(false); });
-  }, [selectedWorkId]);
+    };
 
-  const handleDeleteWork = async () => { if (!selectedWorkId) return; await window.api.deleteWork(selectedWorkId); setDeleteDialog(false); selectWork(null); };
-  const handleAttachFiles = async () => { if (!selectedWorkId) return; const newFiles = await window.api.attachFiles(selectedWorkId); setFiles([...files, ...newFiles]); };
-  const handleDeleteFile = async (e: React.MouseEvent, fileId: number) => {
-    e.stopPropagation();
-    await window.api.deleteFile(fileId);
-    setFiles(files.filter(f => f.id !== fileId));
-    if (previewFile?.id === fileId) setPreviewFile(null);
+    void load();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedWorkId, revision]);
+
+  const selectedPath =
+    selectedItem?.kind === 'file' ? selectedItem.file.filePath : undefined;
+
+  const handleFolderFileClick = (item: ScannedItem) => {
+    if (item.isDirectory) return;
+    // Файл из папки не хранится в таблице files, поэтому создаём временный FileItem.
+    selectItem({
+      kind: 'file',
+      file: {
+        id: 0,
+        workId: selectedWorkId ?? 0,
+        filename: item.name,
+        filePath: item.path,
+      },
+    });
   };
-  const handleCreateLink = async (data: any) => { if (!selectedWorkId) return; const newLink = await window.api.createLink({ workId: selectedWorkId, ...data }); setLinks([...links, newLink]); };
-  const handleDeleteLink = async (linkId: number) => { await window.api.deleteLink(linkId); setLinks(links.filter(l => l.id !== linkId)); };
 
-  if (!selectedWorkId) return <Box sx={{ p: 4 }}><Typography color="text.secondary">Выберите работу</Typography></Box>;
-  if (loading) return <Box sx={{ p: 4, display: 'flex', justifyContent: 'center' }}><CircularProgress /></Box>;
-  if (!work) return <Box sx={{ p: 4 }}><Typography color="text.secondary">Работа не найдена</Typography></Box>;
+  const handleAttachFiles = async () => {
+    if (!selectedWorkId) return;
+    try {
+      const newFiles = await window.api.attachFiles(selectedWorkId);
+      setFiles((prev) => [...prev, ...newFiles]);
+    } catch (err) {
+      notify(errorMessage(err));
+    }
+  };
+
+  const handleDeleteFile = async (file: FileItem) => {
+    try {
+      await window.api.deleteFile(file.id);
+      setFiles((prev) => prev.filter((item) => item.id !== file.id));
+      if (selectedPath === file.filePath) clearItem();
+    } catch (err) {
+      notify(errorMessage(err));
+    }
+  };
+
+  const handleCreateLink = async (data: {
+    title: string;
+    url: string;
+    description?: string;
+  }) => {
+    if (!selectedWorkId) return;
+    const newLink = await window.api.createLink({
+      workId: selectedWorkId,
+      ...data,
+    });
+    setLinks((prev) => [...prev, newLink]);
+  };
+
+  const handleDeleteLink = async (link: LinkItem) => {
+    try {
+      await window.api.deleteLink(link.id);
+      setLinks((prev) => prev.filter((item) => item.id !== link.id));
+      if (selectedItem?.kind === 'link' && selectedItem.link.id === link.id) {
+        clearItem();
+      }
+    } catch (err) {
+      notify(errorMessage(err));
+    }
+  };
+
+  const isFileSelected = (file: FileItem) =>
+    selectedItem?.kind === 'file' &&
+    selectedItem.file.filePath === file.filePath;
+
+  const isLinkSelected = (link: LinkItem) =>
+    selectedItem?.kind === 'link' && selectedItem.link.id === link.id;
+
+  if (!selectedWorkId) return null;
+
+  if (loading) {
+    return (
+      <Box
+        sx={{
+          height: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <CircularProgress size={20} />
+      </Box>
+    );
+  }
+
+  if (!work) {
+    return (
+      <Box
+        sx={{
+          height: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          p: 2,
+        }}
+      >
+        <Typography sx={{ fontSize: 12 }} color="text.secondary">
+          Работа не найдена
+        </Typography>
+      </Box>
+    );
+  }
+
+  const displayTitle = work.isDummy ? 'Общие материалы' : work.title;
 
   return (
-    <Box sx={{ display: 'flex', height: '100%', overflow: 'hidden' }}>
-
-      {/* ЛЕВАЯ ЧАСТЬ */}
-      <Box sx={{ flex: 1, p: 4, overflowY: 'auto', borderRight: 1, borderColor: 'divider' }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Typography variant="h4">{work.title}</Typography>
-          {!work.isDummy && (
-            <IconButton color="error" onClick={() => setDeleteDialog(true)}>
-              <DeleteIcon />
-            </IconButton>
-          )}
-        </Box>
-
-        <Box sx={{ display: 'flex', gap: 1, mb: 2, mt: 1 }}>
-          <Chip label={work.status === 'done' ? 'Выполнено' : 'В работе'} color={work.status === 'done' ? 'success' : 'default'} />
-          {work.deadline && <Chip label={`Дедлайн: ${new Date(work.deadline).toLocaleDateString()}`} color="warning" variant="outlined" />}
-          {work.grade !== null && <Chip label={`Оценка: ${work.grade}`} color="primary" />}
-        </Box>
+    <Box
+      sx={{
+        height: '100%',
+        minHeight: 0,
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 0.5,
+          height: 36,
+          px: 1.5,
+          flexShrink: 0,
+          borderBottom: 1,
+          borderColor: 'divider',
+        }}
+      >
+        <Typography
+          noWrap
+          title={displayTitle}
+          sx={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 600 }}
+        >
+          {displayTitle}
+        </Typography>
 
         {work.localPath && (
-          <Box sx={{ mb: 3 }}>
-            <Typography variant="body2" color="text.secondary">📁 {work.localPath}</Typography>
-            <Button startIcon={<FolderOpenIcon />} onClick={() => window.api.openPath(work.localPath!)} sx={{ mt: 1, mb: 2 }}>Открыть папку</Button>
+          <IconButton
+            title="Открыть папку в системе"
+            onClick={() => openPath(work.localPath!)}
+          >
+            <FolderOpenIcon sx={{ fontSize: 16 }} />
+          </IconButton>
+        )}
+      </Box>
 
-            <Typography variant="h6" sx={{ mb: 1 }}>Содержимое папки</Typography>
-            {folderItems.length === 0 ? (
-              <Typography color="text.secondary">Папка пуста или недоступна</Typography>
-            ) : (
-              <FolderTree
-                items={folderItems}
-                onFileClick={handleFolderFileClick}
-                onOpenExternal={(path) => window.api.openPath(path)}
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+        <Box sx={{ pt: 1.25, pb: 2 }}>
+          <SectionHeader
+            title={`Файлы · ${files.length}`}
+            action={
+              <Button
+                startIcon={<AttachFileIcon sx={{ fontSize: 15 }} />}
+                onClick={handleAttachFiles}
+              >
+                Прикрепить
+              </Button>
+            }
+          />
+          {files.length === 0 ? (
+            <EmptyNote text="Нет прикреплённых файлов" />
+          ) : (
+            files.map((file) => (
+              <Row
+                key={file.id}
+                primary={file.filename}
+                secondary={file.filePath}
+                title={file.filePath}
+                selected={isFileSelected(file)}
+                onClick={() => selectItem({ kind: 'file', file })}
+                end={
+                  <>
+                    <IconButton
+                      title="Показать в папке"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        window.api.showItemInFolder(file.filePath);
+                      }}
+                    >
+                      <FolderOpenIcon sx={{ fontSize: 14 }} />
+                    </IconButton>
+                    <IconButton
+                      title="Открыть в системе"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openPath(file.filePath);
+                      }}
+                    >
+                      <OpenInNewIcon sx={{ fontSize: 14 }} />
+                    </IconButton>
+                    <IconButton
+                      color="error"
+                      title="Удалить из списка"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteFile(file);
+                      }}
+                    >
+                      <DeleteIcon sx={{ fontSize: 14 }} />
+                    </IconButton>
+                  </>
+                }
               />
+            ))
+          )}
+
+          <Box sx={{ mt: 2 }}>
+            <SectionHeader
+              title={`Ссылки · ${links.length}`}
+              action={
+                <Button
+                  startIcon={<AddLinkIcon sx={{ fontSize: 15 }} />}
+                  onClick={() => setLinkDialog(true)}
+                >
+                  Добавить
+                </Button>
+              }
+            />
+            {links.length === 0 ? (
+              <EmptyNote text="Нет ссылок" />
+            ) : (
+              links.map((link) => (
+                <Row
+                  key={link.id}
+                  primary={link.title}
+                  secondary={link.url}
+                  title={link.url}
+                  selected={isLinkSelected(link)}
+                  onClick={() => selectItem({ kind: 'link', link })}
+                  end={
+                    <>
+                      <IconButton
+                        title="Открыть в браузере"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openLink(link.url);
+                        }}
+                      >
+                        <OpenInNewIcon sx={{ fontSize: 14 }} />
+                      </IconButton>
+                      <IconButton
+                        color="error"
+                        title="Удалить ссылку"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteLink(link);
+                        }}
+                      >
+                        <DeleteIcon sx={{ fontSize: 14 }} />
+                      </IconButton>
+                    </>
+                  }
+                />
+              ))
             )}
           </Box>
-        )}
 
-        <Divider sx={{ my: 2 }} />
-
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-          <Typography variant="h6">Прикреплённые файлы ({files.length})</Typography>
-          <Button size="small" startIcon={<AttachFileIcon />} onClick={handleAttachFiles}>Прикрепить</Button>
-        </Box>
-
-        {files.length === 0 ? (
-          <Typography color="text.secondary">Нет прикреплённых файлов</Typography>
-        ) : (
-          <List dense>
-            {files.map(file => (
-              <ListItem
-                key={file.id}
-                disablePadding
+          {work.localPath && (
+            <Box sx={{ mt: 2 }}>
+              <SectionHeader
+                title="Папка"
+                action={
+                  <>
+                    <IconButton
+                      title="Открыть в системе"
+                      onClick={() => openPath(work.localPath!)}
+                    >
+                      <OpenInNewIcon sx={{ fontSize: 15 }} />
+                    </IconButton>
+                    <IconButton
+                      title={folderOpen ? 'Свернуть' : 'Показать содержимое'}
+                      onClick={() => setFolderOpen((open) => !open)}
+                    >
+                      {folderOpen ? (
+                        <ExpandLess sx={{ fontSize: 18 }} />
+                      ) : (
+                        <ExpandMore sx={{ fontSize: 18 }} />
+                      )}
+                    </IconButton>
+                  </>
+                }
+              />
+              <Typography
+                noWrap
+                title={work.localPath}
                 sx={{
-                  bgcolor: previewFile?.id === file.id ? 'action.selected' : 'transparent',
-                  borderRadius: 1,
+                  px: 1.5,
+                  pb: 0.5,
+                  fontSize: 11,
+                  color: 'text.secondary',
                 }}
-                secondaryAction={
-                  <Box sx={{ display: 'flex' }}>
-                    <IconButton size="small" onClick={() => window.api.openPath(file.filePath)} title="Открыть в системе">
-                      <OpenInNewIcon fontSize="small" />
-                    </IconButton>
-                    <IconButton edge="end" size="small" color="error" onClick={(e) => handleDeleteFile(e, file.id)} title="Удалить">
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
-                  </Box>
-                }
               >
-                <ListItemButton onClick={() => setPreviewFile(file)}>
-                  <ListItemText primary={file.filename} secondary={file.filePath} />
-                </ListItemButton>
-              </ListItem>
-            ))}
-          </List>
-        )}
-
-        <Divider sx={{ my: 2 }} />
-
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-          <Typography variant="h6">Ссылки ({links.length})</Typography>
-          <Button size="small" startIcon={<AddLinkIcon />} onClick={() => setLinkDialog(true)}>Добавить</Button>
+                {work.localPath}
+              </Typography>
+              <Collapse in={folderOpen} timeout="auto" unmountOnExit>
+                {folderItems.length === 0 ? (
+                  <EmptyNote text="Папка пуста или недоступна" />
+                ) : (
+                  <FolderTree
+                    items={folderItems}
+                    selectedPath={selectedPath}
+                    onFileClick={handleFolderFileClick}
+                  />
+                )}
+              </Collapse>
+            </Box>
+          )}
         </Box>
-        {links.length === 0 ? (
-          <Typography color="text.secondary">Нет ссылок</Typography>
-        ) : (
-          <List dense>
-            {links.map(link => (
-              <ListItem
-                key={link.id}
-                secondaryAction={
-                  <IconButton edge="end" size="small" color="error" onClick={() => handleDeleteLink(link.id)}>
-                    <DeleteIcon fontSize="small" />
-                  </IconButton>
-                }
-              >
-                <ListItemButton onClick={() => window.api.openLink(link.url)}>
-                  <ListItemText primary={link.title} secondary={link.url} />
-                </ListItemButton>
-              </ListItem>
-            ))}
-          </List>
-        )}
       </Box>
 
-      {/* ПРАВАЯ ЧАСТЬ */}
-      <Box sx={{ flex: 1, bgcolor: 'background.default', overflow: 'hidden' }}>
-        {previewFile ? (
-          <FilePreview file={previewFile} onClose={() => setPreviewFile(null)} />
-        ) : (
-          <Box sx={{ p: 4, display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
-            <Typography color="text.secondary">Выберите файл для просмотра</Typography>
-          </Box>
-        )}
-      </Box>
-
-      {/* Диалоги */}
-      <Dialog open={deleteDialog} onClose={() => setDeleteDialog(false)}>
-        <DialogTitle>Удалить работу?</DialogTitle>
-        <DialogContent><Typography>Работа «{work.title}» и все её файлы и ссылки будут удалены.</Typography></DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeleteDialog(false)}>Отмена</Button>
-          <Button onClick={handleDeleteWork} color="error" variant="contained">Удалить</Button>
-        </DialogActions>
-      </Dialog>
-
-      <LinkFormDialog open={linkDialog} onClose={() => setLinkDialog(false)} onCreate={handleCreateLink} />
+      <LinkFormDialog
+        open={linkDialog}
+        onClose={() => setLinkDialog(false)}
+        onSubmit={handleCreateLink}
+      />
     </Box>
   );
 }

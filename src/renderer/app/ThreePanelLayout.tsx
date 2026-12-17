@@ -1,6 +1,10 @@
 import { Box } from '@mui/material';
 import { ReactNode } from 'react';
-import { ThemeToggleFab } from './components/ThemeToggleFab';
+import { StatusBar } from './components/StatusBar';
+import { ResizeHandle } from './components/ResizeHandle';
+import { PreviewPanel } from './panels/PreviewPanel';
+import { useSelection } from './selection';
+import { useColumnWidths } from './hooks/useColumnWidths';
 
 interface ThreePanelLayoutProps {
   left: ReactNode;
@@ -8,49 +12,119 @@ interface ThreePanelLayoutProps {
   right: ReactNode;
 }
 
-export function ThreePanelLayout({ left, center, right }: ThreePanelLayoutProps) {
+/**
+ * Каркас экрана: колонки предметов, работ и содержимого плюс отдельное превью.
+ * Пустые колонки не занимают место, а ширины регулируются разделителями.
+ */
+export function ThreePanelLayout({
+  left,
+  center,
+  right,
+}: ThreePanelLayoutProps) {
+  const preview = useSelection((state) => state.preview);
+  const selectedSubjectId = useSelection((state) => state.selectedSubjectId);
+  const selectedWorkId = useSelection((state) => state.selectedWorkId);
+  const { widths, resize } = useColumnWidths();
+
   return (
-    <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
-      {/* левая панель — предметы */}
-      <Box
-        sx={{
-          width: 240,
-          borderRight: 1,
-          borderColor: 'divider',
-          overflowY: 'auto',
-          flexShrink: 0,
-          bgcolor: 'background.paper',
-        }}
-      >
-        {left}
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateRows: 'minmax(0, 1fr) auto',
+        height: '100vh',
+        overflow: 'hidden',
+      }}
+    >
+      <Box sx={{ display: 'flex', minWidth: 0, minHeight: 0 }}>
+        <Box
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            minHeight: 0,
+            display: 'flex',
+            overflowX: 'auto',
+            overflowY: 'hidden',
+          }}
+        >
+          {/* Колонка предметов видна всегда. */}
+          <Box
+            sx={{
+              width: widths.subjects,
+              flexShrink: 0,
+              minHeight: 0,
+              overflow: 'hidden',
+            }}
+          >
+            {left}
+          </Box>
+
+          <ResizeHandle onResize={(delta) => resize('subjects', delta)} />
+
+          {/* Работы появляются только после выбора предмета. */}
+          {selectedSubjectId && (
+            <>
+              <Box
+                sx={{
+                  width: widths.works,
+                  flexShrink: 0,
+                  minHeight: 0,
+                  overflow: 'hidden',
+                }}
+              >
+                {center}
+              </Box>
+
+              <ResizeHandle onResize={(delta) => resize('works', delta)} />
+            </>
+          )}
+
+          {/* Содержимое работы появляется после выбора работы. */}
+          {selectedWorkId && (
+            <>
+              <Box
+                sx={{
+                  width: widths.contents,
+                  flexShrink: 0,
+                  minHeight: 0,
+                  overflow: 'hidden',
+                }}
+              >
+                {right}
+              </Box>
+
+              <ResizeHandle onResize={(delta) => resize('contents', delta)} />
+            </>
+          )}
+
+          {/* Буфер забирает свободное место, чтобы колонки не растягивались. */}
+          <Box
+            sx={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: 0,
+            }}
+          />
+        </Box>
+
+        {preview && (
+          <>
+            {/* Превью стоит отдельно от прокручиваемой области колонок. */}
+            <ResizeHandle onResize={(delta) => resize('preview', -delta)} />
+            <Box
+              sx={{
+                width: widths.preview,
+                flexShrink: 0,
+                minHeight: 0,
+                overflow: 'hidden',
+              }}
+            >
+              <PreviewPanel />
+            </Box>
+          </>
+        )}
       </Box>
 
-      {/* центральная панель — работы/конспекты */}
-      <Box
-        sx={{
-          width: 320,
-          borderRight: 1,
-          borderColor: 'divider',
-          overflowY: 'auto',
-          flexShrink: 0,
-          bgcolor: 'background.paper',
-        }}
-      >
-        {center}
-      </Box>
-
-      {/* правая панель — контент */}
-      <Box
-        sx={{
-          flex: 1,
-          overflowY: 'auto',
-          bgcolor: 'background.default',
-        }}
-      >
-        {right}
-      </Box>
-
-      <ThemeToggleFab />
+      <StatusBar />
     </Box>
   );
 }

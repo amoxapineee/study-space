@@ -1,117 +1,144 @@
 import { useEffect, useState } from 'react';
-import {
-  List, ListItemButton, ListItemText,
-  Box, Typography, Tabs, Tab, Divider, IconButton, CircularProgress,
-} from '@mui/material';
+import { Box, Typography, IconButton, CircularProgress } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import InboxIcon from '@mui/icons-material/Inbox';
 import { useSelection } from '../selection';
 import { Work } from '../types/api';
-import { WorkFormDialog } from '../components/WorkFormDialog';
+import {
+  WorkFormDialog,
+  type WorkFormData,
+} from '../components/WorkFormDialog';
+import { PaneHeader } from '../components/PaneHeader';
+import { Row } from '../components/Row';
+import { errorMessage, useNotify } from '../notify';
 
+/** Подпись под работой: состояние и срок сдачи. */
+function workSecondary(work: Work) {
+  const parts: string[] = [];
+  if (work.status === 'done') parts.push('выполнено');
+  if (work.deadline) {
+    parts.push(
+      `до ${new Date(work.deadline).toLocaleDateString('ru-RU', {
+        day: '2-digit',
+        month: '2-digit',
+      })}`,
+    );
+  }
+  return parts.length > 0 ? parts.join(' · ') : 'в работе';
+}
+
+/** Колонка работ выбранного предмета и вход в его общие материалы. */
 export function WorksPanel() {
-  const { selectedSubjectId, selectedTab, selectedWorkId, selectTab, selectWork } = useSelection();
+  const { selectedSubjectId, selectedWorkId, revision, selectWork } =
+    useSelection();
+
   const [works, setWorks] = useState<Work[]>([]);
-  const [notes, setNotes] = useState<Work[]>([]);
   const [dummyWork, setDummyWork] = useState<Work | null>(null);
   const [loading, setLoading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const notify = useNotify((state) => state.notify);
 
-  const loadWorks = () => {
+  const loadWorks = async () => {
     if (!selectedSubjectId) return;
     setLoading(true);
-    Promise.all([
-      window.api.getWorksBySubject(selectedSubjectId),
-      window.api.getNotesBySubject(selectedSubjectId),
-      window.api.getDummyWork(selectedSubjectId),
-    ]).then(([w, n, d]) => {
-      setWorks(w);
-      setNotes(n);
-      setDummyWork(d ?? null);
+    try {
+      const [list, dummy] = await Promise.all([
+        window.api.getWorksBySubject(selectedSubjectId),
+        window.api.getDummyWork(selectedSubjectId),
+      ]);
+      setWorks(Array.isArray(list) ? list : []);
+      setDummyWork(dummy ?? null);
+    } catch (err) {
+      notify(errorMessage(err));
+    } finally {
       setLoading(false);
-    }).catch(err => {
-      console.error(err);
-      setLoading(false);
-    });
+    }
   };
 
+  // Загружаем заново при смене предмета и после мутаций из других панелей.
   useEffect(() => {
-    loadWorks();
-  }, [selectedSubjectId]);
+    void loadWorks();
+  }, [selectedSubjectId, revision]);
 
-  const handleCreate = (data: any) => {
+  const handleCreate = async (data: WorkFormData) => {
     if (!selectedSubjectId) return;
-    window.api.createWork({ subjectId: selectedSubjectId, ...data }).then(() => loadWorks());
+    await window.api.createWork({
+      subjectId: selectedSubjectId,
+      title: data.title,
+      deadline: data.deadline ?? undefined,
+      localPath: data.localPath ?? undefined,
+    });
+    await loadWorks();
   };
 
-  if (!selectedSubjectId) {
-    return <Box sx={{ p: 2 }}><Typography color="text.secondary">Выберите предмет</Typography></Box>;
-  }
+  if (!selectedSubjectId) return null;
+
+  const dummySelected = dummyWork?.id === selectedWorkId;
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <Box sx={{ p: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Typography variant="h6">
-          {selectedTab === 'works' ? 'Работы' : selectedTab === 'notes' ? 'Конспекты' : 'Общее'}
-        </Typography>
-        {selectedTab !== 'dummy' && (
-          <IconButton size="small" onClick={() => setDialogOpen(true)}>
-            <AddIcon />
+      <PaneHeader
+        title="Работы"
+        count={works.length}
+        actions={
+          <IconButton
+            size="small"
+            title="Новая работа"
+            onClick={() => setDialogOpen(true)}
+          >
+            <AddIcon sx={{ fontSize: 18 }} />
           </IconButton>
-        )}
-      </Box>
+        }
+      />
 
-      <Tabs value={selectedTab} onChange={(_, v) => selectTab(v)} variant="fullWidth">
-        <Tab label={`Работы (${works.length})`} value="works" />
-        <Tab label={`Конспекты (${notes.length})`} value="notes" />
-        <Tab label="Общее" value="dummy" />
-      </Tabs>
-
-      <Divider />
-
-      <Box sx={{ flex: 1, overflowY: 'auto' }}>
+      <Box sx={{ flex: 1, overflowY: 'auto', pt: 0.5, pb: 0.5 }}>
         {loading ? (
-          <Box sx={{ p: 2, display: 'flex', justifyContent: 'center' }}><CircularProgress size={24} /></Box>
-        ) : selectedTab === 'dummy' ? (
-          dummyWork ? (
-            <List dense>
-              <ListItemButton
-                selected={dummyWork.id === selectedWorkId}
-                onClick={() => selectWork(dummyWork.id)}
-              >
-                <ListItemText primary="Без работы" secondary="Несортированные материалы" />
-              </ListItemButton>
-            </List>
-          ) : (
-            <Typography sx={{ p: 2 }} color="text.secondary">Нет общих материалов</Typography>
-          )
+          <Box sx={{ p: 2, display: 'flex', justifyContent: 'center' }}>
+            <CircularProgress size={20} />
+          </Box>
+        ) : works.length === 0 ? (
+          <Typography sx={{ p: 1.5, fontSize: 12 }} color="text.secondary">
+            Нет работ
+          </Typography>
         ) : (
-          (selectedTab === 'works' ? works : notes).length === 0 ? (
-            <Typography sx={{ p: 2 }} color="text.secondary">Пусто</Typography>
-          ) : (
-            <List dense>
-              {(selectedTab === 'works' ? works : notes).map(work => (
-                <ListItemButton
-                  key={work.id}
-                  selected={work.id === selectedWorkId}
-                  onClick={() => selectWork(work.id)}
-                >
-                  <ListItemText
-                    primary={work.title}
-                    secondary={work.status === 'done' ? '✅ Выполнено' : '⏳ В работе'}
-                    slotProps={{ primary: { noWrap: true } }}
-                  />
-                </ListItemButton>
-              ))}
-            </List>
-          )
+          works.map((work) => (
+            <Row
+              key={work.id}
+              selected={work.id === selectedWorkId}
+              primary={work.title}
+              secondary={workSecondary(work)}
+              title={work.title}
+              onClick={() => selectWork(work)}
+            />
+          ))
         )}
       </Box>
+
+      {/* Dummy-работа предмета всегда доступна как "Общие материалы". */}
+      {dummyWork && (
+        <Box
+          sx={{
+            flexShrink: 0,
+            borderTop: 1,
+            borderColor: 'divider',
+            pt: 0.5,
+            pb: 0.5,
+          }}
+        >
+          <Row
+            selected={dummySelected}
+            primary="Общие материалы"
+            title="Файлы и ссылки, не привязанные к работе"
+            start={<InboxIcon sx={{ fontSize: 16 }} />}
+            onClick={() => selectWork(dummyWork)}
+          />
+        </Box>
+      )}
 
       <WorkFormDialog
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
-        onCreate={handleCreate}
-        defaultType={selectedTab === 'notes' ? 'note' : 'work'}
+        onSubmit={handleCreate}
       />
     </Box>
   );

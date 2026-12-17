@@ -1,62 +1,67 @@
-import { app, BrowserWindow, Menu, net, protocol } from 'electron';
+import { app, BrowserWindow, dialog, Menu } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import { createDummyIfNotExist } from './db/dummy';
+import { runMigrations } from './db';
 import { registerAllIpc } from './ipc';
+import { registerLocalProtocol, registerLocalScheme } from './protocol';
 
-// Handle creating/removing shortcuts on Windows when installing/uninstalling.
+// Привилегированную схему нужно объявить до app.whenReady().
+registerLocalScheme();
+
 if (started) {
   app.quit();
 }
 
+/** Создаёт главное окно и загружает dev-сервер или собранный index.html. */
 const createWindow = () => {
-  // Create the browser window.
   const mainWindow = new BrowserWindow({
-    width: 800,
-    height: 600,
+    width: 1400,
+    height: 900,
+    minWidth: 640,
+    minHeight: 400,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });
 
-  // and load the index.html of the app.
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+    // В разработке открываем Vite dev-сервер и отдельное окно DevTools.
     mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
+    mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
+    // В упакованном приложении renderer лежит рядом с main в asar.
     mainWindow.loadFile(
       path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
     );
   }
-
-  mainWindow.webContents.toggleDevTools();
 };
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
-  createDummyIfNotExist();
-  registerAllIpc();
-  createWindow();
-  Menu.setApplicationMenu(null)
+app
+  .whenReady()
+  .then(() => {
+    // Порядок важен: сначала протокол и база, затем IPC и окно.
+    registerLocalProtocol();
+    runMigrations();
+    createDummyIfNotExist();
+    registerAllIpc();
+    createWindow();
+    Menu.setApplicationMenu(null);
 
-  // On OS X it's common to re-create a window in the app when the
-  // dock icon is clicked and there are no other windows open.
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+      }
+    });
+  })
+  .catch((error) => {
+    console.error('Не удалось запустить приложение:', error);
+    dialog.showErrorBox('Не удалось запустить приложение', String(error));
+    app.quit();
   });
-});
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
   }
 });
-
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and import them here.
